@@ -77,8 +77,8 @@ The study tests one model on scripted English dialogues, with reference plans dr
 
 ## Citation
 
-Author names and a BibTeX entry will be added after review.
+
 
 ## Contact
 
-Please open an issue for questions about the paper.
+
