@@ -1,32 +1,36 @@
-# Correction Scope in Robot Plans: The Role of Object Identity
+# Inferring the Scope of User Corrections in Robot Plans
 
-When a user corrects one step of a robot's plan, should the next step change too? This paper tests how well a language model decides, for researchers in dialogue and robot planning.
+When a user corrects the object in the first step of a robot's plan, the robot must identify the replacement and decide which steps should use it. We call the set of steps that should change the **scope** of the correction. This study uses paired kitchen dialogues adapted from [AmbiK](https://aclanthology.org/2025.acl-long.1593/) to separate these two decisions and test what the robot's own proposal reveals about scope.
 
-> **Status:** the paper is under review. This repository has the figures and main results. We will release the code here after acceptance.
+The paper is under review. This repository contains the main results and figures. The code is planned for release after acceptance.
 
-![Two correct plans after the same correction: the orange moves twice, or a second orange moves](figures/fig1_reference_plans.png)
+## Worked example
 
-**Figure 1.** One correction can lead to two different plans. The robot proposes the apple in the back row. The user replies, *"For step one, keep the back row but use the orange."*
+A Franka Panda arm works on a kitchen island with an apple and an orange in each of two rows. The user asks for two moves, first to the preparation area and then to the serving area. The robot proposes the back-row apple for the first move and asks, “Which item should I move?” The user replies, “For step one, keep the back row but use the orange.”
 
-- If the instruction calls the second object *that same item*, the robot moves the same orange again.
-- If the instruction calls it *another item*, the second step keeps the object that the robot proposed.
+Start with panel (a), where the back-row orange moves to the preparation area in both dialogues. Then compare the linked and independent outcomes in panel (b).
 
-## Main findings
+- **Linked.** The original instruction calls the second object *that same item*, so the robot initially proposes the back-row apple again. After the correction, the back-row orange continues from the preparation area to the serving area.
+- **Independent.** The original instruction specifies *another item (front row orange)*. The back-row orange stays at the preparation area, and the front-row orange moves to the serving area as originally proposed.
 
-1. The model often picks the right object but the wrong scope. Qwen2.5-7B-Instruct chose the correct replacement in both dialogues for 217 of 282 pairs. It also predicted the scope correctly in both dialogues for only 1 of those 217.
-2. The robot's own proposal shows the scope. In this data, the proposal names the same object twice exactly when both steps must change. A rule that compares the two proposed objects recovered all 217 pairs, with the model's choices held fixed.
-3. A correct plan does not prove that a system understood the instruction. A rule that never reads the original instruction recovered all 1,128 reference plans. When the proposal already contains the answer, exact-plan accuracy says little about how well a system resolves references.
+![Worked example with the common first move on the left and the linked and independent second moves on the right](figures/fig1_reference_plans.png)
 
-## Results
+**Figure 1.** Reference plans for AmbiK item 383. The frames show the intended outcomes in Isaac Sim.
 
-We adapted the dialogues from 282 [AmbiK](https://aclanthology.org/2025.acl-long.1593/) kitchen requests. Each request gives two pairs of dialogues:
+## Evaluation
 
-- **E1, attribute repair.** The user changes the kind of object or its row. The other attribute must stay the same.
-- **E2, correction scope.** The user gives the same reply in both dialogues. In one, both steps must change. In the other, only the first step must change.
+Each of the 282 AmbiK items provides two pairs of scripted dialogues, for a total of 1,128 dialogues in the main evaluation.
 
-A pair is solved only when both of its dialogues give the exact reference plan. The last column counts single dialogues out of 1,128.
+- **E1 (attribute repair).** The two replies change either the kind of object or its row. The other attribute and the destination stay fixed.
+- **E2 (correction scope).** The reply selects the same replacement in both dialogues. The original wording and the proposed second object vary together. The linked branch revises both moves, and the independent branch revises only the first.
 
-| System | E1 pairs solved | E2 pairs solved | Exact plans |
+An exact match requires the complete set of reference plans, including the order of moves within each plan. A pair is solved when both dialogues are exact matches.
+
+## Main results
+
+Qwen2.5-7B-Instruct identified the intended replacement in both branches of 217 E2 pairs. Among those 217 pairs, it predicted the correct scope in both branches for just one pair. A rule using the proposed objects recovered all 217 pairs with the model's object choices held fixed. In these dialogues, the proposal names the same object twice exactly when the correction applies to both moves. Catalog matching used the object catalog, proposal and reply to recover all 1,128 reference plans.
+
+| System | E1 pairs solved (out of 282) | E2 pairs solved (out of 282) | Exact matches (out of 1,128) |
 |---|---:|---:|---:|
 | Full history | 202 (71.6%) | 128 (45.4%) | 816 (72.3%) |
 | Rewrite then ground | 206 (73.0%) | 153 (54.3%) | 864 (76.6%) |
@@ -40,53 +44,32 @@ A pair is solved only when both of its dialogues give the exact reference plan. 
 | Slots + proposal | 189 (67.0%) | 217 (77.0%) | 951 (84.3%) |
 | Catalog matching | 282 (100%) | 282 (100%) | 1,128 (100%) |
 
-What each system does:
+**Full history** predicts plans from the dialogue. **Rewrite then ground** incorporates the reply into a rewritten instruction before grounding it in the scene. **Editable slots** change only the first object, while **linked slots** carry the replacement to the second move if the model predicts a link. In an **interpretation belief graph (IBG)**, linked moves share an object choice. The pruning-only IBG can narrow an initial set of three candidates, and the revisable IBG can reconsider all four objects.
 
-- **Full history:** the model reads the whole dialogue and writes the plan.
-- **Rewrite then ground:** the model first rewrites the instruction with the correction, then picks the objects.
-- **Editable slots:** only the first step changes.
-- **Linked slots:** the second step also changes when the model predicts that the two steps share an object.
-- **IBG (interpretation belief graph):** a graph links each object mention to the objects it can refer to. The pruning-only version keeps three of the four objects as options. The revisable version keeps all four.
-- **PL (Public Link):** a rule reads the scope from fixed phrases in the instruction, such as *that same item*.
-- **Slots + proposal:** the model picks the replacement, and the robot's proposal gives the scope.
-- **Catalog matching:** rules use only the object catalog, the proposal and the reply.
+**Public Link (PL)** uses a list of expressions in the original instruction to determine scope and falls back to the model's predicted link when there is no match. With PL, linked slots and the revisable IBG returned identical plan sets. **Slots + proposal** keeps the model's replacement choices and determines scope from whether the proposal names the same object twice. **Catalog matching** also derives the replacement choices from the catalog, proposal and reply.
 
-With PL, linked slots and the revisable IBG gave the same plans in all 1,128 dialogues.
+![Paired outcomes before and after Public Link](figures/fig2_public_link_outcomes.png)
 
-## Figures
+**Figure 2.** PL changes the scope decision while keeping the model's candidate objects fixed. Bands are sized by the number of pairs.
 
-### Effect of Public Link
+The proposal-based results motivate a stricter evaluation with paired instructions that yield the same proposal and require different revisions. For instance, *that same item* and *the back-row apple* can initially produce the same two moves, yet they differ in whether a correction to the first object should carry over to the second.
 
-![E2 outcomes for 282 pairs before and after Public Link](figures/fig2_public_link_outcomes.png)
+## Wording sensitivity and motion checks
 
-**Figure 2.** E2 outcomes for the same 282 pairs before and after PL. Wider bands hold more pairs. The model's candidate objects do not change.
+A separate experiment uses 48 RoboCasa dialogues about partially opening doors and drawers. Each linked or independent dialogue has a paraphrased version with the scene, proposal, reply and reference plan held fixed. The revisable IBG with PL matched 22 of 24 plans under the original wording and 2 of 24 under paraphrasing. PL matched none of the paraphrases, so scope was determined by the model. Slots + proposal matched 23 of 24 paraphrased plans.
 
-### Sensitivity to wording
+![Plan counts at successive checks under explicit and paraphrased wording](figures/fig3_wording_sensitivity.png)
 
-![Plan counts for explicit and paraphrased wording](figures/fig3_wording_sensitivity.png)
+**Figure 3.** Predicted plans are checked for the first object, exact plan match and verified motions.
 
-**Figure 3.** With explicit wording, the revisable IBG with PL gave 22 exact plans out of 24. With paraphrases it gave 2 out of 24, because no paraphrase matched the PL phrase list. The rule that reads the proposal gave 23 out of 24 on the same paraphrases.
+For the fixture experiment, each motion was checked separately from a reset state in MuJoCo. Catalog matching recovered all 48 reference plans, of which 30 passed both recorded motion checks. Isaac Sim provided the fixture visualizations and the separate kitchen-island transfer trials.
 
-### Changing one attribute
+## Additional figures
 
-![Two replies to the same proposal: change the fruit, or change the row](figures/fig4_attribute_repairs.png)
-
-**Figure 4.** Two replies to the same proposal. The upper reply changes the kind of object. The lower reply changes its row.
-
-### Outcomes on kitchen fixtures
-
-![Outcomes of nine systems on 48 fixture dialogues](figures/fig5_fixture_outcomes.png)
-
-**Figure 5.** Nine systems on the same 48 dialogues about kitchen doors and drawers. The best two systems gave 24 exact plans. In 15 of those, both motions also passed their checks.
-
-### Motion tests
-
-![Robot opening a freezer drawer, a microwave and a dishwasher](figures/fig6_partial_opening_tests.png)
-
-**Figure 6.** Partial-opening tests on the freezer drawer, microwave and dishwasher. We checked the motions in MuJoCo and rendered the images in Isaac Sim.
+- [Figure 4. Attribute repair](figures/fig4_attribute_repairs.png) shows how two replies change either the kind or the row of the proposed object.
+- [Figure 5. Fixture outcomes](figures/fig5_fixture_outcomes.png) compares nine configurations across the 48 fixture dialogues.
+- [Figure 6. Partial-opening tests](figures/fig6_partial_opening_tests.png) shows separate motions for the freezer drawer, microwave and dishwasher.
 
 ## Limitations
 
-- We tested one model on scripted English dialogues.
-- The authors drafted the reference plans.
-- The kitchen tests check each motion separately from a reset state. They do not show that the robot can complete a full two-step task.
+The evaluation covers one language model and scripted English dialogues with author-drafted reference plans. The diagnostic rules were developed against these dialogue templates. The fixture checks measure the feasibility of individual motions from reset. Full two-move execution would require testing how the second motion starts from the state left by the first.
